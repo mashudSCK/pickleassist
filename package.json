@@ -1,0 +1,14 @@
+{
+  "name": "pickleassist",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/serve.js --live",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node --test tests/*.spec.js",
+    "build": "node scripts/build.js"
+  },
+  "engines": {"node": ">=22"}
+}

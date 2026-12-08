@@ -1,0 +1,184 @@
+{
+  "name": "December 21 Pickleball Doubles",
+  "date": "2026-12-21",
+  "teams": [
+    {
+      "name": "Team A",
+      "players": [
+        {
+          "name": "Player A1"
+        },
+        {
+          "name": "Player A2"
+        }
+      ]
+    },
+    {
+      "name": "Team B",
+      "players": [
+        {
+          "name": "Player B1"
+        },
+        {
+          "name": "Player B2"
+        }
+      ]
+    },
+    {
+      "name": "Team C",
+      "players": [
+        {
+          "name": "Player C1"
+        },
+        {
+          "name": "Player C2"
+        }
+      ]
+    },
+    {
+      "name": "Team D",
+      "players": [
+        {
+          "name": "Player D1"
+        },
+        {
+          "name": "Player D2"
+        }
+      ]
+    },
+    {
+      "name": "Team E",
+      "players": [
+        {
+          "name": "Player E1"
+        },
+        {
+          "name": "Player E2"
+        }
+      ]
+    },
+    {
+      "name": "Team F",
+      "players": [
+        {
+          "name": "Player F1"
+        },
+        {
+          "name": "Player F2"
+        }
+      ]
+    },
+    {
+      "name": "Team G",
+      "players": [
+        {
+          "name": "Player G1"
+        },
+        {
+          "name": "Player G2"
+        }
+      ]
+    },
+    {
+      "name": "Team H",
+      "players": [
+        {
+          "name": "Player H1"
+        },
+        {
+          "name": "Player H2"
+        }
+      ]
+    },
+    {
+      "name": "Team I",
+      "players": [
+        {
+          "name": "Player I1"
+        },
+        {
+          "name": "Player I2"
+        }
+      ]
+    },
+    {
+      "name": "Team J",
+      "players": [
+        {
+          "name": "Player J1"
+        },
+        {
+          "name": "Player J2"
+        }
+      ]
+    },
+    {
+      "name": "Team K",
+      "players": [
+        {
+          "name": "Player K1"
+        },
+        {
+          "name": "Player K2"
+        }
+      ]
+    },
+    {
+      "name": "Team L",
+      "players": [
+        {
+          "name": "Player L1"
+        },
+        {
+          "name": "Player L2"
+        }
+      ]
+    },
+    {
+      "name": "Team M",
+      "players": [
+        {
+          "name": "Player M1"
+        },
+        {
+          "name": "Player M2"
+        }
+      ]
+    },
+    {
+      "name": "Team N",
+      "players": [
+        {
+          "name": "Player N1"
+        },
+        {
+          "name": "Player N2"
+        }
+      ]
+    }
+  ],
+  "courts": [],
+  "formats": [
+    {
+      "bestOf": 1,
+      "target": 11
+    },
+    {
+      "bestOf": 1,
+      "target": 11
+    },
+    {
+      "bestOf": 3,
+      "target": 11
+    },
+    {
+      "bestOf": 3,
+      "target": 11
+    }
+  ],
+  "thirdPlace": false,
+  "thirdPlaceFormat": {
+    "bestOf": 1,
+    "target": 11
+  }
+}
