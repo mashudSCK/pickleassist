@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { sampleConfig } from '../js/core.js';
 
 test('temporary branch-protection check', () => {
-  assert.fail('Expected failure for pull-request protection verification.');
+  assert.equal(sampleConfig().teams.length, 14);
 });
