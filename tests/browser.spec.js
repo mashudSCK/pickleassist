@@ -271,11 +271,29 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
     await go('bracket');
     await page.contains('Team A');
     await page.contains('Team N');
-    await page.contains('Bye');
+    await page.contains('Advanced by bye');
     await page.size(384, 824);
     try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-      assert.equal(await page.evaluate(() => document.querySelector('.round-section .match-card').textContent.includes('Automatic bye')), true);
+      const roundDisplay = await page.evaluate(() => {
+        const rounds = [...document.querySelectorAll('.round-section')];
+        const [opening, quarterfinals] = rounds;
+        return {
+          matches: rounds.map(round => [...round.querySelectorAll('.match-meta strong')].map(title => title.textContent)),
+          byes: [...quarterfinals.querySelectorAll('.match-bye-note')]
+            .map(note => note.previousSibling.textContent.trim()),
+          openingText: opening.textContent,
+        };
+      });
+      const expectedMatches = [
+        ['Match 01', 'Match 02', 'Match 03', 'Match 04', 'Match 05', 'Match 06'],
+        ['Match 07', 'Match 08', 'Match 09', 'Match 10'],
+        ['Match 11', 'Match 12'],
+        ['Match 13'],
+      ];
+      assert.deepEqual(roundDisplay.matches, expectedMatches);
+      assert.deepEqual(roundDisplay.byes, ['Team A', 'Team B']);
+      assert.doesNotMatch(roundDisplay.openingText, /bye/i);
       await page.screenshot('bracket-rounds-384');
       await page.click(action('bracket-mode') + '[data-value="tree"]');
       await until(() => page.exists('.bracket-scroll'), 'horizontal bracket');
@@ -292,6 +310,9 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
           overflow: document.documentElement.scrollWidth - innerWidth,
           scrollable: region.scrollWidth > region.clientWidth && region.tabIndex === 0,
           headings: rounds.map((round) => round.querySelector('h2').textContent),
+          matches: rounds.map(round => [...round.querySelectorAll('.match-meta strong')].map(title => title.textContent)),
+          quarterfinalByes: [...rounds[1].querySelectorAll('.match-bye-note')]
+            .map(note => note.previousSibling.textContent.trim()),
           centered: [...nextRound].every((node, i) =>
             Math.abs(center(node) - (center(opening[i * 2]) + center(opening[i * 2 + 1])) / 2) < 1),
         };
@@ -300,6 +321,8 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
       assert.equal(tree.scrollable, true);
       assert.deepEqual(tree.headings, ['Round 1', 'Quarterfinal', 'Semifinal', 'Final']);
       assert.equal(tree.centered, true, 'The next round aligns with each pair of feeder matches');
+      assert.deepEqual(tree.matches, expectedMatches);
+      assert.deepEqual(tree.quarterfinalByes, ['Team A', 'Team B']);
       const scrollLeft = () => page.evaluate(() => document.querySelector('.bracket-scroll').scrollLeft);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.bracket-scroll')).scrollbarWidth), 'none');
       const firstCardWidth = () => page.evaluate(() => document.querySelector('.tree-node .match-card').getBoundingClientRect().width);
@@ -370,8 +393,9 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
       await page.size(390, 844);
     }
     await go('match/m2');
-    await page.contains('Team B');
+    await page.contains('Match 01');
     await page.contains('Team C');
+    await page.contains('Team D');
     await page.screenshot('05-match-preparation-390');
   });
 
@@ -443,7 +467,7 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
     await page.contains('Completed');
     await go('match/m9');
     await page.contains('Team A');
-    await page.contains('Team B');
+    await page.contains('Team C');
   });
 
   test('keeps match scores and statuses scannable in flat rows at 384px', async () => {
@@ -498,7 +522,7 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
     await startMatch('m13');
     await scoringGame();
     await nextGame();
-    await rallyWinner(0); // Team A wins the rally to end Team B's opening service.
+    await rallyWinner(0); // Team A wins the rally to end the opening service.
     await scoringGame();
     await page.click(action('confirm-match'));
     await manualWins('m14', true);
@@ -518,9 +542,9 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
     await page.screenshot('09-history-390');
     await go('match/m2');
     await page.click(action('correct-result'));
-    await page.contains('This can change the teams in Match 09');
+    await page.contains('This can change the teams in Match 07');
     await page.click(action('modal-confirm'));
-    await page.contains('Match 9 already has play or result history');
+    await page.contains('Match 07 already has play or result history');
     assert.equal((await savedRecord()).tournament.matches.find(match => match.id === 'm2').status, 'completed');
   });
 

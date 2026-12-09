@@ -1,3 +1,5 @@
+import { matchDisplayNumber } from './core.js';
+
 export const defaults = Object.freeze({ theme: 'dark', voice: false, vibration: false, awake: false });
 const defaultsState = { tournament: null, practice: null, preferences: defaults, revision: 0 };
 const key = 'current';
@@ -84,7 +86,7 @@ export function resultsCsv(tournament) {
   const team = id => tournament.teams.find(team => team.id === id)?.name ?? '';
   const rows = [['Match', 'Round', 'Team A', 'Team B', 'Game scores', 'Winner', 'Court', 'Status']];
   for (const match of tournament.matches) {
-    rows.push([match.number, match.label, ...match.teams.map(team),
+    rows.push([matchDisplayNumber(tournament, match), match.label, ...match.teams.map(team),
       match.games.map(game => game.score.join('–')).join(' / '), team(match.winner), match.court, match.status]);
   }
   return rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';

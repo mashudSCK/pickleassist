@@ -32,9 +32,16 @@ test('malformed backups, edited scores, unsupported versions and practice import
 
 test('CSV exports the draw, preserves names and neutralizes spreadsheet formulas', () => {
   const config = sampleConfig();
+  config.teams = config.teams.slice(0, 12);
   config.teams[1].name = '=1+1';
   config.teams[2].name = 'Team "With, Quotes"';
   const csv = resultsCsv(createTournament(config));
+  const rows = csv.trimEnd().split('\r\n').slice(1);
+  const playedNumbers = rows.filter(row => !row.endsWith(',"bye"')).map(row => Number(row.split('"')[1]));
+  assert.deepEqual(playedNumbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  const byeRows = rows.filter(row => row.endsWith(',"bye"'));
+  assert.equal(byeRows.length, 4);
+  assert.ok(byeRows.every(row => row.startsWith('"",')));
   assert.match(csv, /"Match","Round","Team A","Team B","Game scores","Winner","Court","Status"/);
   assert.ok(csv.includes('"\'=1+1"'));
   assert.ok(csv.includes('"Team ""With, Quotes"""'));

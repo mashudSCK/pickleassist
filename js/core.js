@@ -130,7 +130,7 @@ function matchRecord(number, round, label, format, sources) {
   };
 }
 
-function bracketMatches(teams, formats, thirdPlace, thirdPlaceFormat) {
+function bracketMatches(teams, formats, thirdPlace, thirdPlaceFormat, { legacyByes = false } = {}) {
   const labels = roundLabels(teams.length);
   const pairCount = 2 ** (labels.length - 1);
   const byeCount = pairCount * 2 - teams.length;
@@ -140,15 +140,19 @@ function bracketMatches(teams, formats, thirdPlace, thirdPlaceFormat) {
     index % 2 === 0 ? 1 : 0,
   ]));
   const matches = [];
-  let seed = 0;
+  let byeSeed = 0;
+  let playingSeed = legacyByes ? 0 : byeCount;
   let previousRound = [];
   for (const [round, label] of labels.entries()) {
     const currentRound = [];
     const count = pairCount / 2 ** round;
     for (let index = 0; index < count; index++) {
-      const sources = round === 0 ? [0, 1].map(side => ({
-        team: side === byePairs.get(index) ? null : teams[seed++].id,
-      })) : [0, 1].map(side => ({ match: previousRound[index * 2 + side].id, outcome: 'winner' }));
+      const emptySide = byePairs.get(index);
+      const sources = round === 0 ? [0, 1].map(side => {
+        if (side === emptySide) return { team: null };
+        const seed = emptySide !== undefined && !legacyByes ? byeSeed++ : playingSeed++;
+        return { team: teams[seed].id };
+      }) : [0, 1].map(side => ({ match: previousRound[index * 2 + side].id, outcome: 'winner' }));
       const match = matchRecord(matches.length + 1, round, label, formats[round], sources);
       if (round === 0 && sources.some(source => source.team === null)) {
         match.status = 'bye';
@@ -207,6 +211,17 @@ export function getMatch(tournament, id) {
   const match = tournament?.matches.find(item => item.id === id);
   check(match, 'Match not found.');
   return match;
+}
+
+export function matchDisplayNumber(tournament, match) {
+  if (match.status === 'bye') return null;
+  const skipped = tournament.matches.filter(item => item.number < match.number && item.status === 'bye').length;
+  return match.number - skipped;
+}
+
+export function matchTitle(tournament, match) {
+  const number = matchDisplayNumber(tournament, match);
+  return number === null ? 'Automatic bye' : `Match ${String(number).padStart(2, '0')}`;
 }
 
 export function tournamentProgress(tournament) {
@@ -576,7 +591,7 @@ export function correctResult(tournament, id) {
   const match = getMatch(tournament, id);
   check(['completed', 'forfeited', 'result-pending'].includes(match.status), 'There is no result to reopen.');
   const blocked = correctionImpact(tournament, id).find(item => !['ready', 'pending'].includes(item.status) || item.audit.length);
-  check(!blocked, blocked && `Match ${blocked.number} already has play or result history. Resolve it with the organizer before changing this result.`);
+  check(!blocked, blocked && `${matchTitle(tournament, blocked)} already has play or result history. Resolve it with the organizer before changing this result.`);
   const audit = [...match.audit, {
     type: 'result-reopened', at: Date.now(), winner: match.winner, court: match.court,
     games: match.games, outcome: match.outcome, completedAt: match.completedAt,
@@ -774,6 +789,12 @@ export function validateTournament(tournament) {
   check(tournament.practice ? SCENARIOS.includes(tournament.scenario) : tournament.scenario === null,
     'Invalid practice record.');
   const rebuilt = createTournament({ ...tournament, randomize: false });
+  // Older saves assigned byes in bracket order. Validate their original draw in full.
+  if (rebuilt.matches.some((match, index) => match.round === 0 &&
+    !same(match.sources, tournament.matches?.[index]?.sources))) {
+    rebuilt.matches = bracketMatches(rebuilt.teams, rebuilt.formats, rebuilt.thirdPlace, rebuilt.thirdPlaceFormat,
+      { legacyByes: true });
+  }
   if (tournament.practice) markPractice(rebuilt, tournament.scenario);
   check(['id', 'name', 'date', 'teams', 'courts', 'formats', 'thirdPlaceFormat'].every(key => same(tournament[key], rebuilt[key])),
     'Invalid tournament configuration.');
