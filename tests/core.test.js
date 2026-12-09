@@ -387,18 +387,18 @@ test('rally correction preserves recorded breaks when the corrected sequence all
   assert.deepEqual(match.game, before);
 });
 
-test('14-team bracket exactly matches the specified bye and opening placements', () => {
+test('14-team bracket gives the opening byes to seeds 1 and 2', () => {
   const tournament = createTournament(sampleConfig());
   assert.equal(tournament.matches.length, 15);
   const order = tournament.matches.slice(0, 8).map(match =>
     match.teams.map(id => tournament.teams.find(team => team.id === id)?.name ?? null));
   assert.deepEqual(order, [
-    ['Team A', null], ['Team B', 'Team C'], ['Team D', 'Team E'], ['Team F', 'Team G'],
-    ['Team H', 'Team I'], ['Team J', 'Team K'], ['Team L', 'Team M'], [null, 'Team N'],
+    ['Team A', null], ['Team C', 'Team D'], ['Team E', 'Team F'], ['Team G', 'Team H'],
+    ['Team I', 'Team J'], ['Team K', 'Team L'], ['Team M', 'Team N'], [null, 'Team B'],
   ]);
   assert.deepEqual(tournament.matches.map(match => match.format.bestOf), [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 3]);
   assert.equal(getMatch(tournament, 'm9').teams[0], tournament.teams[0].id);
-  assert.equal(getMatch(tournament, 'm12').teams[1], tournament.teams[13].id);
+  assert.equal(getMatch(tournament, 'm12').teams[1], tournament.teams[1].id);
   assert.deepEqual(tournamentProgress(tournament), { completed: 0, total: 13, remaining: 13, champion: null });
   assert.throws(() => setupMatch(tournament, 'm9', {}), /Both teams/);
 });
@@ -408,12 +408,35 @@ test('every 2–64 team bracket has the correct slot/bye count and progresses to
     const tournament = fixture({ count });
     const bracketSize = 2 ** Math.ceil(Math.log2(count));
     assert.equal(tournament.matches.length, bracketSize - 1);
-    assert.equal(tournament.matches.filter(match => match.status === 'bye').length, bracketSize - count);
+    const byeSeeds = tournament.matches.filter(match => match.status === 'bye').map(match => match.winner);
+    assert.deepEqual(byeSeeds, tournament.teams.slice(0, bracketSize - count).map(team => team.id));
     for (const match of tournament.matches) if (match.status === 'ready') confirmManual(tournament, match.id);
     assert.equal(tournamentProgress(tournament).completed, count - 1);
     assert.equal(tournamentProgress(tournament).champion, tournament.teams[0].id);
     assert.equal(validateTournament(tournament), true);
   }
+});
+
+test('restores a played draw with the original bye placements', () => {
+  const tournament = createTournament(sampleConfig());
+  const opening = [
+    ['t1', null], ['t2', 't3'], ['t4', 't5'], ['t6', 't7'],
+    ['t8', 't9'], ['t10', 't11'], ['t12', 't13'], [null, 't14'],
+  ];
+  for (const [index, teams] of opening.entries()) {
+    const match = tournament.matches[index];
+    match.sources = teams.map(team => ({ team }));
+    match.teams = teams;
+    if (match.status === 'bye') match.winner = teams.find(Boolean);
+  }
+  getMatch(tournament, 'm12').teams[1] = 't14';
+  confirmManual(tournament, 'm2');
+  const restored = JSON.parse(JSON.stringify(tournament));
+  assert.equal(validateTournament(restored), true);
+  assert.deepEqual(getMatch(restored, 'm9').teams, ['t1', 't2']);
+  assert.deepEqual(getMatch(restored, 'm12').teams, [null, 't14']);
+  getMatch(restored, 'm8').winner = 't13';
+  assert.throws(() => validateTournament(restored), /Invalid automatic bye/);
 });
 
 test('fourteen-team third-place option advances both semifinal losers', () => {

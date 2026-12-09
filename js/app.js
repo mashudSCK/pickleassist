@@ -602,7 +602,7 @@ async function act(button, event) {
       const { matchTournament } = context(id);
       if (!matchTournament) throw new Error('This match is unavailable.');
       const affected = core.correctionImpact(matchTournament, id);
-      const downstream = affected.map(item => 'Match ' + String(item.number).padStart(2, '0')).join(', ');
+      const downstream = affected.map(match => core.matchTitle(matchTournament, match)).join(', ');
       const consequence = downstream
         ? 'This can change the teams in ' + downstream + '. If any of those matches has started, the result is protected.'
         : 'The current result will be archived and this match will return to Ready.';

@@ -198,6 +198,7 @@ a.match-row:active { background: var(--raised); }
 .match-meta, .match-team { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .match-meta > strong { font-size: .8125rem; color: var(--muted); }
 .match-team > span { overflow-wrap: anywhere; }
+.match-bye-note { display: block; color: var(--muted); font-size: .75rem; font-weight: 500; }
 .match-score { flex: none; font-variant-numeric: tabular-nums; font-size: .875rem; }
 .match-team .icon { width: .95rem; height: .95rem; margin-inline-end: .25rem; }
 .match-winner { color: var(--positive); font-weight: 750; }
@@ -269,6 +270,8 @@ a.match-card:active { background: var(--raised); }
   inset-inline-start: calc(100% + var(--tree-gap) / 2);
   border-block-end-width: 1px;
 }
+.tree-round .tree-bye::before,
+.tree-round .tree-bye:has(+ .tree-bye)::after { content: none; }
 .filter-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9rem); gap: .625rem; margin-block: 0 1rem; }
 
 .form { display: grid; gap: .875rem; align-content: start; }

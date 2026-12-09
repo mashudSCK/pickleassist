@@ -1,4 +1,4 @@
-import { createGame, getService, tournamentProgress } from './core.js';
+import { createGame, getMatch, getService, matchTitle, tournamentProgress } from './core.js';
 import { rulebook } from './rules.js';
 
 const glyphs = {
@@ -46,7 +46,6 @@ const format = ({ bestOf, target }) => `${bestOf === 1 ? 'Single game' : 'Best o
 const dateText = date => date ? new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '';
 const teamById = (tournament, id) => tournament?.teams.find(team => team.id === id);
 const matchTeams = (tournament, match) => match.teams.map(id => teamById(tournament, id));
-const matchTitle = match => `Match ${pad(match.number)}`;
 const activeMatches = tournament => tournament?.matches.filter(match => liveStatuses.has(match.status)) ?? [];
 const listTitle = (title, description = '', controls = '') => `<div class="page-title"><div><h1>${esc(title)}</h1>${description ? `<p>${esc(description)}</p>` : ''}</div>${controls}</div>`;
 const empty = (title, body, controls = '') => `<section class="panel empty"><h2>${esc(title)}</h2><p>${esc(body)}</p>${controls}</section>`;
@@ -119,8 +118,13 @@ function matchRoute(match) {
 function matchEntry(tournament, match, className = 'match-row') {
   const teams = matchTeams(tournament, match);
   const scores = [...displayScore(match), ...(match.game ? [match.game.score] : [])];
-  const information = `<div class="match-meta"><strong>${matchTitle(match)}</strong>${status(match)}</div>${teams.map((team, index) => `<div class="match-team${team && team.id === match.winner ? ' match-winner' : ''}"><span>${team && team.id === match.winner ? icon('check') : ''}${esc(team?.name ?? (match.status === 'bye' ? 'Bye' : 'To be determined'))}</span><span class="match-score">${scores.map(score => score[index]).join(' · ')}</span></div>`).join('')}${match.court ? `<div class="match-court">${icon('court')}${esc(match.court)}</div>` : ''}`;
-  return ['pending', 'bye'].includes(match.status) ? `<article class="${className}">${information}</article>` : `<a class="${className}" href="#${matchRoute(match)}">${information}</a>`;
+  const teamRows = teams.map((team, index) => {
+    const winner = team && team.id === match.winner;
+    const advancedByBye = match.round === 1 && team && getMatch(tournament, match.sources[index].match)?.status === 'bye';
+    return `<div class="match-team${winner ? ' match-winner' : ''}"><span>${winner ? icon('check') : ''}${esc(team?.name ?? 'To be determined')}${advancedByBye ? '<small class="match-bye-note">Advanced by bye</small>' : ''}</span><span class="match-score">${scores.map(score => score[index]).join(' · ')}</span></div>`;
+  }).join('');
+  const information = `<div class="match-meta"><strong>${matchTitle(tournament, match)}</strong>${status(match)}</div>${teamRows}${match.court ? `<div class="match-court">${icon('court')}${esc(match.court)}</div>` : ''}`;
+  return match.status === 'pending' ? `<article class="${className}">${information}</article>` : `<a class="${className}" href="#${matchRoute(match)}">${information}</a>`;
 }
 
 function matchRows(tournament, matches) {
@@ -137,7 +141,7 @@ function roundGroups(tournament) {
 }
 
 function roundSection(tournament, [label, matches]) {
-  return `<section class="round-section"><h2>${esc(label)}</h2><div class="match-grid">${matches.map(match => matchEntry(tournament, match, 'match-card')).join('')}</div></section>`;
+  return `<section class="round-section"><h2>${esc(label)}</h2><div class="match-grid">${matches.filter(match => match.status !== 'bye').map(match => matchEntry(tournament, match, 'match-card')).join('')}</div></section>`;
 }
 
 function bracketTree(tournament, rounds, { percent, min, max }) {
@@ -156,7 +160,9 @@ function bracketTree(tournament, rounds, { percent, min, max }) {
     <div class="bracket-scroll" tabindex="0" role="region" aria-label="Bracket tree" aria-describedby="bracket-scroll-hint">
       <div class="bracket-tree" style="--opening-matches:${rounds[0][1].length}; --bracket-zoom:${percent}%">
         ${rounds.map(([label, matches], index) => `<section class="tree-round" style="--round-span:${2 ** index}"><h2>${esc(label)}</h2>
-          ${matches.map(match => `<div class="tree-node">${matchEntry(tournament, match, 'match-card')}</div>`).join('')}
+          ${matches.map(match => match.status === 'bye'
+            ? '<div class="tree-node tree-bye" aria-hidden="true"></div>'
+            : `<div class="tree-node">${matchEntry(tournament, match, 'match-card')}</div>`).join('')}
         </section>`).join('')}
       </div>
     </div>`;
@@ -192,7 +198,7 @@ function matchList(state) {
     if (filter === 'active' && !liveStatuses.has(match.status)) return false;
     if (filter === 'completed' && !doneStatuses.has(match.status)) return false;
     if (filter === 'ready' && match.status !== 'ready') return false;
-    return [matchTitle(match), match.label, match.court, ...matchTeams(tournament, match).map(team => team?.name)].join(' ').toLowerCase().includes(query);
+    return [matchTitle(tournament, match), match.label, match.court, ...matchTeams(tournament, match).map(team => team?.name)].join(' ').toLowerCase().includes(query);
   });
   return `<div class="page matches-page">${listTitle(title, tournament.name, history ? link('matches', 'All matches', 'quiet') : link('history', 'Match history', 'quiet'))}
     ${history ? '' : `<section class="dashboard-section court-overview"><div class="section-title"><h2>Courts</h2>${link('settings', 'Configure courts', 'quiet')}</div>${courtList(tournament, { showSetupLink: false })}</section>`}
@@ -290,7 +296,7 @@ function prepare(state, tournament, match) {
     rightPlayers: teams.map((team, index) => preview.rightPlayers?.[index] || team.players[0].id),
     servingTeam: servingTeam ?? 0,
   });
-  return `<div class="page">${back(tournament.practice ? 'practice' : 'matches', tournament.practice ? 'Practice' : 'Matches')}${listTitle(matchTitle(match), `${match.label} · ${format(match.format)}`)}
+  return `<div class="page">${back(tournament.practice ? 'practice' : 'matches', tournament.practice ? 'Practice' : 'Matches')}${listTitle(matchTitle(tournament, match), `${match.label} · ${format(match.format)}`)}
     <div class="prepare-grid"><section class="panel"><h2>Court preview</h2><div id="court-preview">${renderCourt(teams, previewData, servingTeam != null && preview.rightPlayers?.every(Boolean))}</div><ul class="identity-list">${teams.map(team => `<li><strong>${esc(team.name)}</strong><span>${team.players.map(player => esc(player.name)).join(' · ')}</span></li>`).join('')}</ul></section>
     <form class="panel form" data-form="prepare" data-id="${esc(match.id)}"><h2>Starting positions</h2><p class="subtext">Use a fair draw, such as a coin toss. The winner chooses to serve, receive, choose an end, or defer. Confirm which player starts on the right for each team.</p>
       ${courtPicker(tournament, match, preview.court, true)}<label>First serving team<select name="servingTeam" required data-input="preview"><option value="">Choose a team</option>${teams.map((team, index) => `<option value="${index}"${selected(index === servingTeam)}>${esc(team.name)}</option>`).join('')}</select></label>
@@ -321,7 +327,7 @@ function matchPage(state) {
   if (!match || !tournament) return `<div class="page">${empty('Match unavailable', 'Open a match from the schedule.', link('matches', 'View matches', 'primary'))}</div>`;
   if (match.status === 'ready') return prepare(state, tournament, match);
   if (liveStatuses.has(match.status)) return live(state);
-  return `<div class="page compact">${back(tournament.practice ? 'practice' : 'matches', tournament.practice ? 'Practice' : 'Matches')}${listTitle(matchTitle(match), `${match.label} · ${format(match.format)}`)}
+  return `<div class="page compact">${back(tournament.practice ? 'practice' : 'matches', tournament.practice ? 'Practice' : 'Matches')}${listTitle(matchTitle(tournament, match), `${match.label} · ${format(match.format)}`)}
     ${doneStatuses.has(match.status) ? resultPanel(tournament, match) : empty(statusLabels[match.status], match.status === 'bye' ? 'This team advances automatically.' : 'Both teams must be determined before this match can start.')}</div>`;
 }
 
@@ -442,7 +448,7 @@ function live(state) {
   const returnTo = tournament.practice ? 'practice' : 'matches';
   const label = tournament.practice ? 'Practice' : 'Matches';
   const mock = tournament.scenario === 'mock';
-  const title = tournament.practice && !mock ? 'Practice scoring' : matchTitle(match);
+  const title = tournament.practice && !mock ? 'Practice scoring' : matchTitle(tournament, match);
   const context = tournament.practice && !mock ? scenarios.find(item => item[0] === tournament.scenario)?.[1] : `${mock ? 'Practice · ' : ''}${match.label}`;
   const heading = `<div class="live-title">${back(returnTo, label)}<div><h1>${esc(title)}</h1><p>${esc(context)}</p></div></div>`;
   if (match.status === 'result-pending') return `<div class="page compact live-page">${heading}${resultPanel(tournament, match)}</div>`;
@@ -463,7 +469,7 @@ function manual(state) {
   const tournament = state.matchTournament ?? state.tournament;
   if (!tournament || match?.status !== 'ready') return matchPage(state);
   const teams = matchTeams(tournament, match);
-  return `<div class="page compact">${back(`match/${match.id}`, matchTitle(match))}${listTitle('Enter result manually', format(match.format))}
+  return `<div class="page compact">${back(`match/${match.id}`, matchTitle(tournament, match))}${listTitle('Enter result manually', format(match.format))}
     <form class="panel form" data-form="manual" data-id="${esc(match.id)}"><p>Use the game scores from the other court. You’ll confirm the match before either team advances.</p>${courtPicker(tournament, match)}
     ${Array.from({length: match.format.bestOf}, (_, index) => `<fieldset class="format-field"><legend>Game ${index + 1}${index === 2 ? ' · if played' : ''}</legend>${teams.map((team, teamIndex) => `<label>${esc(team.name)}<input name="${teamIndex === 0 ? 'a' : 'b'}${index}" type="number" min="0" inputmode="numeric"${index < (match.format.bestOf === 3 ? 2 : 1) ? ' required' : ''}></label>`).join('')}</fieldset>`).join('')}${submit('Review result')}</form></div>`;
 }
@@ -475,7 +481,7 @@ function correct(state) {
   const teams = matchTeams(tournament, match);
   const rallies = match.game.events?.filter(event => event.type === 'rally') ?? [];
   const winner = event => teams[event.winner]?.name ?? 'Team';
-  return `<div class="page compact">${back(`live/${match.id}`, matchTitle(match))}${listTitle('Correct rally history', `Game ${match.game.number}`)}
+  return `<div class="page compact">${back(`live/${match.id}`, matchTitle(tournament, match))}${listTitle('Correct rally history', `Game ${match.game.number}`)}
     ${rallies.length ? `<form class="panel form" data-form="correct" data-id="${esc(match.id)}"><p>Rebuild the score and serving positions from an earlier rally. Later rallies will be replaced by the sequence you enter here.</p><label>Replace from rally<select name="index" required><option value="">Choose a rally</option>${rallies.map((event, index) => `<option value="${index}">${index + 1} · ${esc(winner(event))}</option>`).join('')}</select></label><label>Replacement rally winners <span class="hint">Optional</span><textarea name="winners" rows="3" aria-describedby="winner-format" placeholder="1, 2, 1"></textarea></label><p id="winner-format" class="subtext">Use 1 for ${esc(teams[0].name)} and 2 for ${esc(teams[1].name)}, separated by commas. Leave blank to remove the selected rally and all later rallies.</p>${submit('Review correction')}</form>` : empty('No rallies to correct', 'Record a rally before correcting its history.')}</div>`;
 }
 
