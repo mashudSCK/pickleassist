@@ -333,6 +333,7 @@ function readWizard(form, advance) {
     draft.teams = core.placeholderTeams(count).map((team, index) => draft.teams[index] ?? team);
     draft.courts = courtNames(courts);
     if (count < 4) draft.thirdPlace = false;
+    if (!core.quarterfinalByeCount(count)) draft.byeRound = 'opening';
   }
   if (step === 2) {
     draft.teams = draft.teams.map((team, index) => ({ ...team,
@@ -344,6 +345,7 @@ function readWizard(form, advance) {
     draft.seeding = data.get('seeding') || 'manual';
     draft.randomize = draft.seeding === 'random' || draft.seeding === 'randomized';
     draft.thirdPlace = data.has('thirdPlace') && draft.teams.length >= 4;
+    draft.byeRound = data.get('byeRound') ?? 'opening';
   }
   if (step === 4) {
     draft.formats = draft.formats.map((format, index) => ({
@@ -387,7 +389,8 @@ function updateTeams(change, after) {
     const sameCount = teams.length === tournament.teams.length;
     state.tournament = core.createTournament({ ...tournament, teams,
       formats: sameCount ? tournament.formats : formatsFor(teams.length),
-      thirdPlace: tournament.thirdPlace && teams.length >= 4 });
+      thirdPlace: tournament.thirdPlace && teams.length >= 4,
+      byeRound: core.quarterfinalByeCount(teams.length) ? tournament.byeRound : 'opening' });
   }, after);
 }
 
