@@ -130,34 +130,71 @@ function matchRecord(number, round, label, format, sources) {
   };
 }
 
-function bracketMatches(teams, formats, thirdPlace, thirdPlaceFormat, { legacyByes = false } = {}) {
-  const labels = roundLabels(teams.length);
-  const pairCount = 2 ** (labels.length - 1);
-  const byeCount = pairCount * 2 - teams.length;
+export function quarterfinalByeCount(teamCount) {
+  return teamCount > 8 ? Math.max(0, 8 - Math.ceil(teamCount / 2)) : 0;
+}
+
+function byeSides(pairCount, byeCount) {
   // Spread byes across the draw, alternating sides within their pair.
-  const byePairs = new Map(Array.from({ length: byeCount }, (_, index) => [
+  return new Map(Array.from({ length: byeCount }, (_, index) => [
     byeCount === 1 ? 0 : Math.round(index * (pairCount - 1) / (byeCount - 1)),
     index % 2 === 0 ? 1 : 0,
   ]));
-  const matches = [];
+}
+
+function openingPairs(teams, legacyByes) {
+  const pairCount = 2 ** (roundLabels(teams.length).length - 1);
+  const byes = byeSides(pairCount, pairCount * 2 - teams.length);
   let byeSeed = 0;
-  let playingSeed = legacyByes ? 0 : byeCount;
+  let playingSeed = legacyByes ? 0 : byes.size;
+  return Array.from({ length: pairCount }, (_, index) => {
+    const emptySide = byes.get(index);
+    return [0, 1].map(side => {
+      if (side === emptySide) return null;
+      const seed = emptySide !== undefined && !legacyByes ? byeSeed++ : playingSeed++;
+      return teams[seed].id;
+    });
+  });
+}
+
+function quarterfinalOpeningPairs(teams) {
+  const byes = byeSides(4, quarterfinalByeCount(teams.length));
+  let needsOpeningBye = teams.length % 2 === 1;
+  let byeSeed = Number(needsOpeningBye);
+  let playingSeed = byeSeed + byes.size;
+  let lowestSeed = teams.length - 1;
+  return Array.from({ length: 8 }, (_, index) => {
+    const emptySide = byes.get(Math.floor(index / 2));
+    if (emptySide === index % 2) return null;
+    if (emptySide !== undefined) return [teams[byeSeed++].id, teams[lowestSeed--].id];
+    // Give the odd team a Round 1 bye on a path with a playable quarterfinal.
+    if (needsOpeningBye) {
+      needsOpeningBye = false;
+      return [teams[0].id, null];
+    }
+    return [teams[playingSeed++].id, teams[playingSeed++].id];
+  });
+}
+
+function bracketMatches(teams, formats, thirdPlace, thirdPlaceFormat, { byeRound, legacyByes = false } = {}) {
+  const labels = roundLabels(teams.length);
+  const opening = byeRound === 'quarterfinal' ? quarterfinalOpeningPairs(teams) : openingPairs(teams, legacyByes);
+  const matches = [];
   let previousRound = [];
   for (const [round, label] of labels.entries()) {
     const currentRound = [];
-    const count = pairCount / 2 ** round;
+    const count = opening.length / 2 ** round;
     for (let index = 0; index < count; index++) {
-      const emptySide = byePairs.get(index);
-      const sources = round === 0 ? [0, 1].map(side => {
-        if (side === emptySide) return { team: null };
-        const seed = emptySide !== undefined && !legacyByes ? byeSeed++ : playingSeed++;
-        return { team: teams[seed].id };
-      }) : [0, 1].map(side => ({ match: previousRound[index * 2 + side].id, outcome: 'winner' }));
-      const match = matchRecord(matches.length + 1, round, label, formats[round], sources);
-      if (round === 0 && sources.some(source => source.team === null)) {
-        match.status = 'bye';
-        match.winner = sources.find(source => source.team !== null).team;
+      if (round === 0 && opening[index] === null) {
+        currentRound.push(null);
+        continue;
       }
+      const sources = round === 0 ? opening[index].map(team => ({ team })) : [0, 1].map(side => {
+        const feeder = previousRound[index * 2 + side];
+        return feeder ? { match: feeder.id, outcome: 'winner' } : { team: null };
+      });
+      const match = matchRecord(matches.length + 1, round, label, formats[round], sources);
+      if (sources.some(source => source.team === null)) match.status = 'bye';
       matches.push(match);
       currentRound.push(match);
     }
@@ -182,7 +219,8 @@ function updateBracket(tournament) {
   for (const match of tournament.matches) {
     if (['pending', 'ready', 'bye'].includes(match.status)) {
       match.teams = match.sources.map(source => sourceTeam(source, tournament.matches));
-      if (match.status !== 'bye') match.status = match.teams.every(Boolean) ? 'ready' : 'pending';
+      if (match.status === 'bye') match.winner = match.teams.find(Boolean) ?? null;
+      else match.status = match.teams.every(Boolean) ? 'ready' : 'pending';
     }
   }
 }
@@ -196,11 +234,14 @@ export function createTournament(config) {
   const thirdPlace = config.thirdPlace === true;
   check(!thirdPlace || teams.length >= 4, 'Third place needs at least four teams.');
   const thirdPlaceFormat = normalizeFormat(config.thirdPlaceFormat ?? SINGLE);
+  const byeRound = config.byeRound ?? 'opening';
+  check(byeRound === 'opening' || (byeRound === 'quarterfinal' && quarterfinalByeCount(teams.length)),
+    'Quarterfinal byes are available for 9–14 teams.');
   const tournament = {
     id: uid(config.id ?? crypto.randomUUID(), 'tournament'),
     name: cleanName(config.name, 'tournament name'), date: validDate(config.date),
     teams, courts: validateCourts(config.courts ?? []), formats, thirdPlace, thirdPlaceFormat,
-    matches: bracketMatches(teams, formats, thirdPlace, thirdPlaceFormat),
+    byeRound, matches: bracketMatches(teams, formats, thirdPlace, thirdPlaceFormat, { byeRound }),
     locked: false, practice: false, scenario: null,
   };
   updateBracket(tournament);
@@ -580,8 +621,8 @@ export function correctionImpact(tournament, id) {
   const sources = new Set([id]);
   for (const match of tournament.matches) {
     if (match.sources.some(source => sources.has(source.match))) {
-      affected.push(match);
       sources.add(match.id);
+      if (match.status !== 'bye') affected.push(match);
     }
   }
   return affected;
@@ -722,7 +763,7 @@ function validateStoredMatch(tournament, match, expected) {
   check(same(teams, match.teams), 'A match contains incorrect advancing teams.');
   const unplayed = ['ready', 'pending', 'bye'].includes(match.status);
   if (expected.status === 'bye') {
-    check(match.status === 'bye' && match.winner === expected.winner, 'Invalid automatic bye.');
+    check(match.status === 'bye' && match.winner === (teams.find(Boolean) ?? null), 'Invalid automatic bye.');
   } else {
     const expectedStatus = teams.every(Boolean) ? 'ready' : 'pending';
     check(match.status === expectedStatus || (expectedStatus === 'ready' &&
@@ -790,7 +831,7 @@ export function validateTournament(tournament) {
     'Invalid practice record.');
   const rebuilt = createTournament({ ...tournament, randomize: false });
   // Older saves assigned byes in bracket order. Validate their original draw in full.
-  if (rebuilt.matches.some((match, index) => match.round === 0 &&
+  if (rebuilt.byeRound === 'opening' && rebuilt.matches.some((match, index) => match.round === 0 &&
     !same(match.sources, tournament.matches?.[index]?.sources))) {
     rebuilt.matches = bracketMatches(rebuilt.teams, rebuilt.formats, rebuilt.thirdPlace, rebuilt.thirdPlaceFormat,
       { legacyByes: true });

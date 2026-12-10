@@ -1,4 +1,4 @@
-import { createGame, getMatch, getService, matchTitle, tournamentProgress } from './core.js';
+import { createGame, getMatch, getService, matchTitle, quarterfinalByeCount, tournamentProgress } from './core.js';
 import { rulebook } from './rules.js';
 
 const glyphs = {
@@ -120,8 +120,10 @@ function matchEntry(tournament, match, className = 'match-row') {
   const scores = [...displayScore(match), ...(match.game ? [match.game.score] : [])];
   const teamRows = teams.map((team, index) => {
     const winner = team && team.id === match.winner;
-    const advancedByBye = match.round === 1 && team && getMatch(tournament, match.sources[index].match)?.status === 'bye';
-    return `<div class="match-team${winner ? ' match-winner' : ''}"><span>${winner ? icon('check') : ''}${esc(team?.name ?? 'To be determined')}${advancedByBye ? '<small class="match-bye-note">Advanced by bye</small>' : ''}</span><span class="match-score">${scores.map(score => score[index]).join(' · ')}</span></div>`;
+    const source = match.sources[index];
+    const feeder = source?.match ? getMatch(tournament, source.match) : null;
+    const byeNote = feeder?.status === 'bye' ? (team ? 'Advanced by bye' : 'Quarterfinal bye') : '';
+    return `<div class="match-team${winner ? ' match-winner' : ''}"><span>${winner ? icon('check') : ''}${esc(team?.name ?? 'To be determined')}${byeNote ? `<small class="match-bye-note">${byeNote}</small>` : ''}</span><span class="match-score">${scores.map(score => score[index]).join(' · ')}</span></div>`;
   }).join('');
   const information = `<div class="match-meta"><strong>${matchTitle(tournament, match)}</strong>${status(match)}</div>${teamRows}${match.court ? `<div class="match-court">${icon('court')}${esc(match.court)}</div>` : ''}`;
   return match.status === 'pending' ? `<article class="${className}">${information}</article>` : `<a class="${className}" href="#${matchRoute(match)}">${information}</a>`;
@@ -144,7 +146,17 @@ function roundSection(tournament, [label, matches]) {
   return `<section class="round-section"><h2>${esc(label)}</h2><div class="match-grid">${matches.filter(match => match.status !== 'bye').map(match => matchEntry(tournament, match, 'match-card')).join('')}</div></section>`;
 }
 
+function byeCard(tournament, match) {
+  const winner = teamById(tournament, match.winner);
+  const source = match.sources.find(item => item.match);
+  const entrant = winner?.name ?? (source ? `Winner of ${matchTitle(tournament, getMatch(tournament, source.match))}` : 'To be determined');
+  return `<article class="bye-card"><strong>Bye</strong><span>${esc(entrant)}</span></article>`;
+}
+
 function bracketTree(tournament, rounds, { percent, min, max }) {
+  // Keep a slot for each feeder into the second round, including an empty feeder.
+  const opening = rounds[1]?.[1].flatMap(match =>
+    match.sources.map(source => source.match ? getMatch(tournament, source.match) : null)) ?? rounds[0][1];
   return `<div class="bracket-tree-toolbar">
     <div class="bracket-pan" role="group" aria-label="Scroll bracket">
       ${action('bracket-pan', '', { value: -1, label: 'Scroll bracket left', symbol: 'back', kind: 'quiet' })}
@@ -158,11 +170,11 @@ function bracketTree(tournament, rounds, { percent, min, max }) {
     </div>
   </div>
     <div class="bracket-scroll" tabindex="0" role="region" aria-label="Bracket tree" aria-describedby="bracket-scroll-hint">
-      <div class="bracket-tree" style="--opening-matches:${rounds[0][1].length}; --bracket-zoom:${percent}%">
+      <div class="bracket-tree" style="--opening-matches:${opening.length}; --bracket-zoom:${percent}%">
         ${rounds.map(([label, matches], index) => `<section class="tree-round" style="--round-span:${2 ** index}"><h2>${esc(label)}</h2>
-          ${matches.map(match => match.status === 'bye'
-            ? '<div class="tree-node tree-bye" aria-hidden="true"></div>'
-            : `<div class="tree-node">${matchEntry(tournament, match, 'match-card')}</div>`).join('')}
+          ${(index === 0 ? opening : matches).map(match => !match
+            ? '<div class="tree-node tree-empty" aria-hidden="true"></div>'
+            : `<div class="tree-node">${match.status === 'bye' ? byeCard(tournament, match) : matchEntry(tournament, match, 'match-card')}</div>`).join('')}
         </section>`).join('')}
       </div>
     </div>`;
@@ -264,12 +276,22 @@ function setup(state) {
   const count = draft.teamCount ?? (entries.length || 14);
   const rounds = Math.ceil(Math.log2(count));
   const thirdPlace = count >= 4 && draft.thirdPlace;
-  const summary = `<dl class="metrics"><div><dt>Bracket slots</dt><dd>${2 ** rounds}</dd></div><div><dt>Automatic byes</dt><dd>${2 ** rounds - count}</dd></div><div><dt>Competitive matches</dt><dd>${count - 1 + Number(Boolean(thirdPlace))}</dd></div></dl>`;
+  const quarterfinalByes = quarterfinalByeCount(count);
+  const openingByes = 2 ** rounds - count;
+  const useQuarterfinalByes = draft.byeRound === 'quarterfinal';
+  const byeCount = useQuarterfinalByes ? quarterfinalByes + count % 2 : openingByes;
+  const showByeCount = step !== 3 || !quarterfinalByes;
+  const byeOptions = quarterfinalByes ? `<fieldset class="bye-options"><legend>Bye placement</legend>
+    <label class="check-row"><input type="radio" name="byeRound" value="opening"${checked(!useQuarterfinalByes)}>Round 1 (default) · ${openingByes} byes</label>
+    <label class="check-row"><input type="radio" name="byeRound" value="quarterfinal" aria-describedby="quarterfinal-bye-help"${checked(useQuarterfinalByes)}>Quarterfinals · ${quarterfinalByes} ${quarterfinalByes === 1 ? 'bye' : 'byes'}</label>
+    <p class="hint" id="quarterfinal-bye-help">Winners on these bye paths go straight from Round 1 to the semifinals.${count % 2 ? ' This draw still needs one Round 1 bye.' : ''}</p>
+  </fieldset>` : '';
+  const summary = `<dl class="metrics"><div><dt>Bracket slots</dt><dd>${2 ** rounds}</dd></div><div><dt>${showByeCount ? 'Automatic byes' : 'Teams'}</dt><dd>${showByeCount ? byeCount : count}</dd></div><div><dt>Competitive matches</dt><dd>${count - 1 + Number(Boolean(thirdPlace))}</dd></div></dl>`;
   const details = `<label>Tournament name<input name="name" maxlength="100" value="${esc(draft.name)}" required></label><label>Tournament date<input name="date" type="date" value="${esc(draft.date ?? '2026-12-21')}" required></label><label>Number of teams<input name="teamCount" type="number" min="2" max="64" value="${count}" required></label><label>Number of courts <span class="hint">Optional</span><input name="courtCount" type="number" min="0" max="32" value="${draft.courtCount ?? draft.courts?.length ?? ''}"></label>`;
   const registration = `<p class="subtext">Team and player names can be corrected after the bracket is created.</p><div class="registration-grid">${entries.map((team, index) => `<fieldset><legend>Seed ${index + 1}</legend>${teamFields(team, index)}</fieldset>`).join('')}</div>`;
-  const config = `${summary}<label>Seeding<select name="seeding"><option value="manual"${selected(!draft.randomize)}>Manual · use registration order</option><option value="random"${selected(draft.randomize)}>Random draw</option></select></label><label class="check-row"><input type="checkbox" name="thirdPlace" value="true"${checked(thirdPlace)}${disabled(count < 4)}>Include third-place match</label>${count < 4 ? '<p class="subtext">A third-place match requires at least four teams.</p>' : ''}`;
+  const config = `${summary}<label>Seeding<select name="seeding"><option value="manual"${selected(!draft.randomize)}>Manual · use registration order</option><option value="random"${selected(draft.randomize)}>Random draw</option></select></label>${byeOptions}<label class="check-row"><input type="checkbox" name="thirdPlace" value="true"${checked(thirdPlace)}${disabled(count < 4)}>Include third-place match</label>${count < 4 ? '<p class="subtext">A third-place match requires at least four teams.</p>' : ''}`;
   const scoring = `<p class="subtext">Traditional doubles side-out scoring. All games are win by two.</p>${Array.from({length: rounds}, (_, index) => formatFields(roundLabel(index, rounds), draft.formats?.[index] ?? {bestOf: index >= rounds - 2 ? 3 : 1}, index)).join('')}${thirdPlace ? formatFields('Third place', draft.thirdPlaceFormat, 'third') : ''}`;
-  const review = `<div><h2>${esc(draft.name)}</h2><p>${esc(dateText(draft.date))} · ${count} doubles teams · ${draft.courtCount ?? draft.courts?.length ?? 0} courts</p></div>${summary}<p>${draft.randomize ? 'Random draw' : 'Manual seeding'}${thirdPlace ? ' · Third-place match' : ''}</p><ul class="simple-list">${draft.formats?.map((item, index) => `<li>${roundLabel(index, rounds)} · ${esc(format(item))}</li>`).join('') ?? ''}${thirdPlace ? `<li>Third place · ${esc(format(draft.thirdPlaceFormat ?? {bestOf: 1, target: 11}))}</li>` : ''}</ul><p class="subtext">Rules basis · 2026 USA Pickleball, pending organizer approval.</p>`;
+  const review = `<div><h2>${esc(draft.name)}</h2><p>${esc(dateText(draft.date))} · ${count} doubles teams · ${draft.courtCount ?? draft.courts?.length ?? 0} courts</p></div>${summary}<p>${draft.randomize ? 'Random draw' : 'Manual seeding'}${thirdPlace ? ' · Third-place match' : ''}</p>${useQuarterfinalByes ? `<p>Quarterfinal byes · ${quarterfinalByes}${count % 2 ? ' · Round 1 byes · 1' : ''}</p>` : ''}<ul class="simple-list">${draft.formats?.map((item, index) => `<li>${roundLabel(index, rounds)} · ${esc(format(item))}</li>`).join('') ?? ''}${thirdPlace ? `<li>Third place · ${esc(format(draft.thirdPlaceFormat ?? {bestOf: 1, target: 11}))}</li>` : ''}</ul><p class="subtext">Rules basis · 2026 USA Pickleball, pending organizer approval.</p>`;
   return `<div class="page${step === 2 ? '' : ' compact'}">${back('home', 'Home')}${listTitle('Set up tournament')}
     <ol class="steps" aria-label="Tournament setup progress">${setupSteps.map((label, index) => `<li${index + 1 === step ? ' aria-current="step"' : ''}><span>${index + 1}</span>${label}</li>`).join('')}</ol>
     ${step === 2 ? bulkTeams() : ''}<form class="form" data-form="setup" data-step="${step}"><h2>${setupSteps[step - 1]}</h2>${[details, registration, config, scoring, review][step - 1]}<div class="button-row">${step > 1 ? action('setup-prev', 'Previous', {symbol: 'back'}) : ''}${submit(step === setupSteps.length ? 'Create tournament' : 'Continue')}</div></form></div>`;

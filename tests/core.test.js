@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   correctResult, correctionImpact, createGame, createPractice, createTournament, dispatchMatch,
-  getMatch, getService, isWinningScore, manualResult, placeholderTeams, sampleConfig,
+  getMatch, getService, isWinningScore, manualResult, matchDisplayNumber, placeholderTeams, sampleConfig,
   setupMatch, tournamentProgress, validateCourts, validateTournament,
 } from '../js/core.js';
 
@@ -417,6 +417,60 @@ test('every 2–64 team bracket has the correct slot/bye count and progresses to
   }
 });
 
+test('quarterfinal byes work for every eligible field and preserve consecutive match numbers', () => {
+  for (let count = 9; count <= 14; count++) {
+    const tournament = createTournament({ ...sampleConfig(), teams: placeholderTeams(count), byeRound: 'quarterfinal' });
+    const opening = tournament.matches.filter(match => match.round === 0);
+    const quarters = tournament.matches.filter(match => match.label === 'Quarterfinal');
+    const byes = quarters.filter(match => match.status === 'bye');
+    const seeds = opening.flatMap(match => match.teams.filter(Boolean)).sort();
+    assert.deepEqual(seeds, tournament.teams.map(team => team.id).sort());
+    assert.equal(opening.filter(match => match.status === 'ready').length, Math.floor(count / 2));
+    assert.equal(byes.length, 8 - Math.ceil(count / 2));
+    assert.ok(byes.every(match => match.winner === null));
+    assert.deepEqual(opening.filter(match => match.status === 'bye').map(match => match.winner),
+      count % 2 ? [tournament.teams[0].id] : []);
+    const feeders = byes.map(match => getMatch(tournament, match.sources.find(source => source.match).match));
+    const firstByeSeed = count % 2;
+    for (const [index, feeder] of feeders.entries()) {
+      assert.equal(feeder.status, 'ready');
+      assert.deepEqual(feeder.teams, [tournament.teams[firstByeSeed + index].id, tournament.teams.at(-1 - index).id]);
+    }
+    assert.equal(validateTournament(JSON.parse(JSON.stringify(tournament))), true);
+    for (const match of tournament.matches) if (match.status === 'ready') confirmManual(tournament, match.id);
+    assert.equal(tournamentProgress(tournament).completed, count - 1);
+    assert.ok(tournamentProgress(tournament).champion);
+    assert.deepEqual(tournament.matches.filter(match => match.status !== 'bye').map(match => matchDisplayNumber(tournament, match)),
+      Array.from({ length: count - 1 }, (_, index) => index + 1));
+    assert.equal(validateTournament(JSON.parse(JSON.stringify(tournament))), true);
+  }
+  for (const count of [8, 15, 16, 17]) {
+    assert.throws(() => createTournament({ ...sampleConfig(), teams: placeholderTeams(count), byeRound: 'quarterfinal' }),
+      /available for 9–14 teams/);
+  }
+});
+
+test('reopening a Round 1 result updates a quarterfinal bye and its semifinal', () => {
+  const tournament = createTournament({ ...sampleConfig(), teams: placeholderTeams(12), byeRound: 'quarterfinal' });
+  const bye = tournament.matches.find(match => match.label === 'Quarterfinal' && match.status === 'bye');
+  const opening = getMatch(tournament, bye.sources.find(source => source.match).match);
+  const [semifinal] = correctionImpact(tournament, opening.id);
+  assert.equal(semifinal.label, 'Semifinal');
+  confirmManual(tournament, opening.id);
+  assert.equal(bye.winner, opening.teams[0]);
+  assert.ok(semifinal.teams.includes(opening.teams[0]));
+  correctResult(tournament, opening.id);
+  assert.equal(bye.winner, null);
+  assert.ok(!semifinal.teams.includes(opening.teams[0]));
+  confirmManual(tournament, opening.id, [[0, 11]]);
+  assert.equal(bye.winner, opening.teams[1]);
+  assert.ok(semifinal.teams.includes(opening.teams[1]));
+  const restored = JSON.parse(JSON.stringify(tournament));
+  assert.equal(validateTournament(restored), true);
+  getMatch(restored, bye.id).winner = opening.teams[0];
+  assert.throws(() => validateTournament(restored), /Invalid automatic bye/);
+});
+
 test('restores a played draw with the original bye placements', () => {
   const tournament = createTournament(sampleConfig());
   const opening = [
@@ -432,6 +486,7 @@ test('restores a played draw with the original bye placements', () => {
   getMatch(tournament, 'm12').teams[1] = 't14';
   confirmManual(tournament, 'm2');
   const restored = JSON.parse(JSON.stringify(tournament));
+  delete restored.byeRound;
   assert.equal(validateTournament(restored), true);
   assert.deepEqual(getMatch(restored, 'm9').teams, ['t1', 't2']);
   assert.deepEqual(getMatch(restored, 'm12').teams, [null, 't14']);

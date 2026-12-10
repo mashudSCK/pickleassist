@@ -323,6 +323,8 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
       assert.equal(tree.centered, true, 'The next round aligns with each pair of feeder matches');
       assert.deepEqual(tree.matches, expectedMatches);
       assert.deepEqual(tree.quarterfinalByes, ['Team A', 'Team B']);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.tree-round:first-child .bye-card')]
+        .map(card => card.querySelector('span').textContent)), ['Team A', 'Team B']);
       const scrollLeft = () => page.evaluate(() => document.querySelector('.bracket-scroll').scrollLeft);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.bracket-scroll')).scrollbarWidth), 'none');
       const firstCardWidth = () => page.evaluate(() => document.querySelector('.tree-node .match-card').getBoundingClientRect().width);
@@ -672,6 +674,81 @@ describe('PickleAssist in Chromium', { concurrency: false, timeout: 160000 }, ()
       const second = await page.evaluate(textContrast, rally + '[data-value="1"]');
       assert.ok(first >= 4.5 && second >= 4.5, theme + ' rally actions meet 4.5:1 (' + first + ', ' + second + ')');
       await page.screenshot('14-live-' + theme + '-390');
+    }
+  });
+
+  test('sets quarterfinal byes for twelve teams and advances a Round 1 winner in both views', async () => {
+    const isolatedServer = await startServer();
+    const officialPage = page;
+    try {
+      page = await browser.page();
+      await page.size(390, 844);
+      await page.visit(new URL('#setup', isolatedServer.url));
+      await until(() => page.exists(form('setup') + '[data-step="1"]'), 'new tournament setup');
+      await page.setValue('input[name="teamCount"]', '12');
+      for (const step of [2, 3]) {
+        await page.click(submit('setup'));
+        await until(() => page.exists(form('setup') + '[data-step="' + step + '"]'), 'setup step ' + step);
+      }
+      assert.equal(await page.evaluate(() => document.querySelector('[name="byeRound"]:checked').value), 'opening');
+      const helpVisible = () => page.evaluate(() => Boolean(document.querySelector('#quarterfinal-bye-help').getClientRects().length));
+      assert.equal(await helpVisible(), false);
+      await page.click('label:has([name="byeRound"][value="quarterfinal"])');
+      assert.equal(await helpVisible(), true);
+      await page.click('label:has([name="byeRound"][value="opening"])');
+      assert.equal(await helpVisible(), false);
+      await page.click('label:has([name="byeRound"][value="quarterfinal"])');
+      await page.click(submit('setup'));
+      await until(() => page.exists(form('setup') + '[data-step="4"]'), 'scoring setup');
+      await page.click(submit('setup'));
+      await page.contains('Quarterfinal byes · 2');
+      for (const width of [320, 384, 1120]) {
+        await page.size(width, 844, width < 500);
+        const tops = await page.evaluate(() => [...document.querySelectorAll('.metrics dd')]
+          .map(value => value.getBoundingClientRect().top));
+        assert.equal(new Set(tops).size, 1);
+      }
+      const totalByes = await page.evaluate(() => [...document.querySelectorAll('.metrics dt')]
+        .find(metric => metric.textContent === 'Automatic byes').nextElementSibling.textContent);
+      assert.equal(totalByes, '2');
+      await page.click(submit('setup'));
+
+      const readBracket = section => page.evaluate((selector) => {
+        const rounds = [...document.querySelectorAll(selector)];
+        return rounds.map(round => ({
+          matches: round.querySelectorAll('.match-card').length,
+          labels: [...round.querySelectorAll('.match-bye-note')].map(note => note.textContent),
+        }));
+      }, section);
+      await until(() => page.exists('.round-section'), 'new bracket');
+      const before = await readBracket('.round-section');
+      assert.deepEqual(before.map(round => round.matches), [6, 2, 2, 1]);
+      assert.deepEqual(before[2].labels, ['Quarterfinal bye', 'Quarterfinal bye']);
+
+      const firstMatch = await page.evaluate(() => document.querySelector('.round-section a.match-card').hash);
+      await page.visit(new URL(firstMatch.replace('#match/', '#manual/'), isolatedServer.url));
+      await until(() => page.exists(form('manual')), 'enter first Round 1 result');
+      await page.setValue(form('manual') + ' [name="a0"]', '11');
+      await page.setValue(form('manual') + ' [name="b0"]', '0');
+      await page.click(submit('manual'));
+      await page.click(action('confirm-match'));
+      await page.contains('Completed');
+      await page.visit(new URL('#bracket', isolatedServer.url));
+      await page.contains('Advanced by bye');
+      assert.deepEqual((await readBracket('.round-section'))[2].labels, ['Advanced by bye', 'Quarterfinal bye']);
+      await page.click(action('bracket-mode') + '[data-value="tree"]');
+      await until(() => page.exists('.tree-round'), 'tree view with quarterfinal byes');
+      const cards = await page.evaluate(() => [...document.querySelectorAll('.tree-round:nth-child(2) .bye-card')]
+        .map(card => ({ title: card.querySelector('strong').textContent, entrant: card.querySelector('span').textContent })));
+      assert.deepEqual(cards, [{ title: 'Bye', entrant: 'Team A' }, { title: 'Bye', entrant: 'Winner of Match 06' }]);
+      const tree = await readBracket('.tree-round');
+      assert.deepEqual(tree.map(round => round.matches), [6, 2, 2, 1]);
+      assert.deepEqual(tree[2].labels, ['Advanced by bye', 'Quarterfinal bye']);
+      assert.equal((await savedRecord()).tournament.byeRound, 'quarterfinal');
+    } finally {
+      if (page !== officialPage) await page.close();
+      page = officialPage;
+      isolatedServer.close();
     }
   });
 

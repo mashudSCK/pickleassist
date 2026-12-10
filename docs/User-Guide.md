@@ -3,7 +3,7 @@
 ## Before play
 
 1. Choose **Set up tournament**. Enter the name, date, team count and optional court count. Register both players on each team individually or paste one row per team using `Team | Player 1 | Player 2`.
-2. Choose seed order or a randomized draw, third place if needed, and the format for each round. Review the number of byes and matches before creating the draw.
+2. Choose seeding, third place if needed, and the format for each round. In **Bracket**, **Bye placement** defaults to **Round 1**. For 9–14 teams, choose **Quarterfinals** to send selected Round 1 winners directly to the semifinals. An odd field still gives the highest seed a Round 1 bye into a playable quarterfinal. Review the bye and match counts before creating the draw.
 3. Review the bracket in **By round** or **Bracket tree**. Edit names and set seeding under **Teams**. The first match start locks the draw. You can still edit name spellings.
 4. Add court names under **Settings** when they become available. A match can be scored unassigned. An active match holds its assigned court until confirmation.
 

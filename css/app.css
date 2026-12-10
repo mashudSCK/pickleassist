@@ -212,7 +212,7 @@ a.match-row:active { background: var(--raised); }
 .round-section { margin-block: 1rem; }
 .round-section h2 { margin-block-end: .45rem; }
 .match-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .45rem; }
-.match-card { display: flex; flex-direction: column; gap: .2rem; min-width: 0; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: .625rem; color: var(--text); background: var(--surface); text-decoration: none; }
+.match-card, .bye-card { display: flex; flex-direction: column; gap: .2rem; min-width: 0; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: .625rem; color: var(--text); background: var(--surface); text-decoration: none; }
 a.match-card { border-color: var(--control-line); }
 a.match-card:active { background: var(--raised); }
 @media (hover: hover) {
@@ -242,7 +242,10 @@ a.match-card:active { background: var(--raised); }
 .tree-round { grid-row: 1 / -1; display: grid; grid-template-rows: auto; grid-template-rows: subgrid; }
 .tree-round h2 { padding-block: .35rem; }
 .tree-node { grid-column: 1; grid-row: span var(--round-span); position: relative; display: grid; align-items: center; min-width: 0; }
-.tree-node .match-card { margin-block: .2rem; }
+.tree-node .match-card, .tree-node .bye-card { margin-block: .2rem; }
+.bye-card { border-style: dashed; }
+.bye-card strong { color: var(--muted); font-size: .8125rem; }
+.bye-card span { overflow-wrap: anywhere; }
 .tree-node .match-meta > strong { white-space: nowrap; }
 .tree-round:not(:last-child) .tree-node::before,
 .tree-round:not(:last-child) .tree-node:nth-of-type(odd)::after {
@@ -270,8 +273,8 @@ a.match-card:active { background: var(--raised); }
   inset-inline-start: calc(100% + var(--tree-gap) / 2);
   border-block-end-width: 1px;
 }
-.tree-round .tree-bye::before,
-.tree-round .tree-bye:has(+ .tree-bye)::after { content: none; }
+.tree-round .tree-empty::before,
+.tree-round .tree-empty:has(+ .tree-empty)::after { content: none; }
 .filter-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9rem); gap: .625rem; margin-block: 0 1rem; }
 
 .form { display: grid; gap: .875rem; align-content: start; }
@@ -293,6 +296,10 @@ input[type="file"]::file-selector-button { margin-inline-end: .625rem; padding: 
 .registration-grid fieldset { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; }
 .registration-grid legend { margin: 0; padding-inline: .25rem; }
 .metrics { margin-block: .25rem; }
+.metrics > div { flex-direction: column; }
+.metrics dd { order: -1; }
+.bye-options #quarterfinal-bye-help { display: none; }
+.bye-options:has([value="quarterfinal"]:checked) #quarterfinal-bye-help { display: block; }
 .metrics dt { color: var(--muted); }
 .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .2rem; padding: 0; margin: 0 0 1rem; list-style: none; }
 .steps li { display: grid; justify-items: center; gap: .35rem; padding: .4rem .15rem; color: var(--muted); font-size: .75rem; border-block-end: 1px solid var(--line); }
